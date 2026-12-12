@@ -1728,7 +1728,15 @@ def firmware_get():
 @app.route("/state", methods=["GET"])
 def state_get():
     """Return the full cached state snapshot."""
-    return jsonify(state_cache.snapshot())
+    state = dict(state_cache.snapshot())
+    try:
+        with open("/run/ma352-network/status.json", encoding="utf-8") as status:
+            attempt = json.load(status)["attempted_at"]
+        if type(attempt) is int and attempt > 0:
+            state["network_recovery"] = {"attempted_at": attempt}
+    except (OSError, ValueError, KeyError, TypeError):
+        pass  # Optional monitor must never make amplifier state unavailable.
+    return jsonify(state)
 
 
 @app.route("/hold/start", methods=["POST"])

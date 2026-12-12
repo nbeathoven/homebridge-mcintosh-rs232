@@ -2,6 +2,34 @@
 
 HTTP bridge for the McIntosh MA-352 over RS-232, designed to run as a single-purpose service on a Raspberry Pi.
 
+## Optional local network monitor
+
+This companion runs alongside the existing ma352-procmon timer on a Pi using
+NetworkManager and wlan0. It requires nmcli, ip and ping. From this directory:
+
+```sh
+sudo install -m 0644 network_watch.py /opt/ma352-bridge/network_watch.py
+sudo install -m 0644 systemd/ma352-network.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now ma352-network
+sudo journalctl -u ma352-network
+```
+
+Monitoring only by default. In /etc/default/ma352-network set MA352_PEER to
+the Procmon host (default SafaBridge, TCP 9645). To opt into recovery, set
+MA352_WIFI_UUID to the existing wlan0 connection UUID from
+`nmcli -g GENERAL.CON-UUID device show wlan0` and restart ma352-network.
+Never put Wi-Fi credentials in this file. Remove the UUID and restart to
+disable recovery. Use a trusted local console when testing network loss.
+
+The monitor samples about once a minute. After three consecutive disconnected
+samples with neither gateway ping nor Procmon reachable, it requests activation
+of that saved profile at most once per 15 minutes while running. It never
+disconnects an associated interface, even if traffic stalls. The bridge's
+optional /state network_recovery.attempted_at field reports the last attempt
+in Unix seconds, not proof of success. It resets on reboot. Both hosts need
+synchronized clocks for Homebridge to correlate attempts with outages.
+
 **Run In Production**
 Use the provided systemd unit (see `rpi-install.sh`) or run the app directly with a single process.
 

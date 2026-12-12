@@ -24,6 +24,43 @@ function createPlatform() {
   return platform;
 }
 
+test("stale volume reads cannot undo a write, but later corrections apply", async () => {
+  const p = createPlatform();
+  p.safePost = async () => true;
+  p.refreshStateSoon = () => {};
+  p.request = async () => ({ json: async () => ({ volume: 21, power: true }) });
+  const oldRead = p.refreshState();
+  await p.setDeviceVolume(44);
+  await oldRead;
+  assert.equal(p.lastKnown.power, true);
+  assert.equal(p.lastKnown.volume, 22);
+  await p.refreshState();
+  assert.equal(p.lastKnown.volume, 22);
+  p.volumeSettleUntil = 0;
+  await p.refreshState();
+  assert.equal(p.lastKnown.volume, 21);
+});
+
+test("report one reminder, recovery attempt and state sync per outage", async () => {
+  const p = createPlatform();
+  p.noteBridgeUnavailable("timeout");
+  p.outageStartedSeconds -= 310;
+  p.noteBridgeUnavailable("timeout");
+  p.noteBridgeUnavailable("timeout");
+  assert.equal(p.warnCalls.length, 2);
+  p.noteBridgeAvailable("bridge");
+  p.request = async () => ({ json: async () => ({
+    power: true, volume: 10, mute: false,
+    network_recovery: { attempted_at: p.outageStartedSeconds + 100 },
+  }) });
+  await p.refreshState();
+  await p.refreshState();
+  assert.equal(p.infoCalls.length, 3);
+  assert.match(p.infoCalls[0], /after 0h 5m/);
+  assert.match(p.infoCalls[1], /reconnect attempt/);
+  assert.match(p.infoCalls[2], /synchronized/);
+});
+
 test("applyStateSnapshot updates cached values from /state", () => {
   const platform = createPlatform();
 
@@ -286,9 +323,7 @@ test("bridge recovery is logged after an outage", async () => {
     shouldFail = false;
     await platform.request("/state");
     assert.equal(platform.bridgeAvailable, true);
-    assert.deepEqual(platform.infoCalls, [
-      "Bridge connectivity restored via good-host:5000.",
-    ]);
+    assert.match(platform.infoCalls[0], /restored via good-host:5000 after 0h 0m \d+s/);
   } finally {
     global.fetch = originalFetch;
   }

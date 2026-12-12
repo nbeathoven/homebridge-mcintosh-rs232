@@ -40,6 +40,11 @@ class MA352Platform {
     this.speakerService = null;
     this.volumeSliderService = null;
     this.bridgeAvailable = true;
+    this.volumeRevision = 0;
+    this.volumePending = false;
+    this.volumeSettleUntil = 0;
+    this.awaitingSync = false;
+    this.lastNetworkAttempt = 0;
     this.lastBridgeFailureSummary = null;
 
     this.inputMap = this.buildInputMap();
@@ -415,9 +420,18 @@ class MA352Platform {
 
   async setDeviceVolume(homekitValue) {
     const level = this.homekitToDeviceVolume(homekitValue);
+    return this.writeVolume(level);
+  }
+
+  async writeVolume(level) {
+    const revision = ++this.volumeRevision;
+    this.volumePending = true;
     this.lastKnown.volume = level;
-    await this.safePost(`/volume/set?level=${level}`, "volume");
-    this.pushVolumeToCharacteristics(level);
+    const accepted = await this.safePost(`/volume/set?level=${level}`, "volume");
+    if (revision !== this.volumeRevision) return;
+    this.volumePending = false;
+    this.volumeSettleUntil = accepted === false ? 0 : Date.now() + 1000;
+    if (accepted !== false) this.pushVolumeToCharacteristics(level);
     this.refreshStateSoon(WRITE_REFRESH_DELAY_MS);
   }
 
@@ -427,10 +441,7 @@ class MA352Platform {
     if (next === current) {
       return;
     }
-    this.lastKnown.volume = next;
-    await this.safePost(`/volume/set?level=${next}`, "volume");
-    this.pushVolumeToCharacteristics(next);
-    this.refreshStateSoon(WRITE_REFRESH_DELAY_MS);
+    return this.writeVolume(next);
   }
 
   setupInputs(accessory, tvService) {
@@ -489,10 +500,30 @@ class MA352Platform {
 
     this.refreshInFlight = (async () => {
       try {
+        const revision = this.volumeRevision;
+        const pending = this.volumePending;
+        const started = Date.now();
         const res = await this.request("/state", { timeoutMs: READ_TIMEOUT_MS });
         const data = await res.json();
         if (data && typeof data === "object") {
+          // Keep power, mute and input fresh even if this read predates a write.
+          if (pending || revision !== this.volumeRevision ||
+              (started < this.volumeSettleUntil && data.volume !== this.lastKnown.volume)) {
+            delete data.volume;
+          }
           this.applyStateSnapshot(data);
+          const attempt = data.network_recovery?.attempted_at;
+          if (Number.isSafeInteger(attempt) && attempt > this.lastNetworkAttempt) {
+            if (attempt >= this.outageStartedSeconds && attempt <= Date.now() / 1000) {
+              this.log.info("Bridge reports a Wi-Fi reconnect attempt during the outage.");
+            }
+            this.lastNetworkAttempt = attempt;
+          }
+          if (this.awaitingSync && typeof data.power === "boolean" &&
+              typeof data.volume === "number" && typeof data.mute === "boolean") {
+            this.log.info("Bridge state synchronized.");
+            this.awaitingSync = false;
+          }
         }
       } catch (err) {
         this.logReadFailure("State", err);
@@ -659,8 +690,10 @@ class MA352Platform {
   async safePost(path, label) {
     try {
       await this.request(path, { method: "POST" });
+      return true;
     } catch (err) {
       this.log.warn(`${label} request failed: ${err.message || err}`);
+      return false;
     }
   }
 
@@ -797,7 +830,14 @@ class MA352Platform {
   }
 
   noteBridgeUnavailable(summary) {
-    if (!this.bridgeAvailable && this.lastBridgeFailureSummary === summary) {
+    if (this.bridgeAvailable) {
+      this.outageStartedSeconds = Math.floor(Date.now() / 1000);
+      this.outageReminderSent = false;
+    } else if (!this.outageReminderSent && Date.now() / 1000 - this.outageStartedSeconds >= 300) {
+      this.outageReminderSent = true;
+      this.log.warn("Bridge still unreachable after 5 minutes; continuing to retry.");
+      return false;
+    } else if (this.lastBridgeFailureSummary === summary) {
       return false;
     }
 
@@ -819,7 +859,10 @@ class MA352Platform {
     }
 
     if (wasUnavailable) {
-      this.log.info(`Bridge connectivity restored via ${this.endpointLabel(host)}.`);
+      const elapsed = Math.max(0, Math.floor(Date.now() / 1000) - this.outageStartedSeconds);
+      const duration = `${Math.floor(elapsed / 3600)}h ${Math.floor(elapsed / 60) % 60}m ${elapsed % 60}s`;
+      this.log.info(`Bridge connectivity restored via ${this.endpointLabel(host)} after ${duration}.`);
+      this.awaitingSync = true;
       this.updateAccessoriesFromCache();
     } else if (promote && previousHost && previousHost !== host) {
       this.log.info(`Bridge endpoint switched to ${this.endpointLabel(host)}.`);

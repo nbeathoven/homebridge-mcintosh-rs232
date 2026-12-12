@@ -1,0 +1,19 @@
+[Unit]
+Description=Local MA352 network monitor
+After=NetworkManager.service
+Wants=NetworkManager.service
+
+[Service]
+ExecStart=/usr/bin/python3 /opt/ma352-bridge/network_watch.py
+EnvironmentFile=-/etc/default/ma352-network
+RuntimeDirectory=ma352-network
+RuntimeDirectoryPreserve=restart
+Restart=on-failure
+RestartSec=30
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target
