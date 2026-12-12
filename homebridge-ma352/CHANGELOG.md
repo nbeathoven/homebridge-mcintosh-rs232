@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.3] - 2026-12-12
+### Fixed
+- Prevent older state reads from overwriting a recent volume adjustment while the bridge catches up.
+
+### Added
+- Report outage duration, a five-minute reminder, and confirmation when bridge state is synchronized.
+- Report Wi-Fi reconnect attempts when supplied by the updated bridge.
+
+The optional Epcilon network monitor is installed separately. Updating the Homebridge plugin does not enable Wi-Fi recovery.
+
 ## [1.2.2] - 2026-07-01
 ### Changed
 - The visible volume slider is now a `Lightbulb` dimmer instead of a `Fan`, per user preference for a dimmer-style icon. It remains a draggable 0-100 control kept in sync with the `TelevisionSpeaker`. Note that HomeKit categorizes a Lightbulb as a light (it appears under "Lights" and responds to light scenes), but the On toggle is a no-op so the volume level is never changed by those scenes. The older `Fan` volume tile is removed automatically on startup.
