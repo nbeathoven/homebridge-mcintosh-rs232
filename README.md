@@ -199,3 +199,17 @@ This service is designed for a closed LAN. Do not expose the HTTP port to the pu
 - Homebridge plugin release tags use `homebridge-ma352-vX.Y.Z` and publish through `.github/workflows/publish.yml`.
 - `bridge-service/CHANGELOG.md` is the source of truth for bridge release notes, and GitHub Releases should mirror those entries.
 - `homebridge-ma352/CHANGELOG.md` is the source of truth for plugin release notes.
+
+## Apple Home shows No Response
+
+Before restarting the serial service, read `GET /health` and check `ready`,
+`serial_connected` and `last_rx_age_s` against the configured query interval.
+With periodic queries disabled, a quiet serial link can be normal. Confirm
+`GET /state` responds and check the accessory in the Homebridge UI. The plugin
+refreshes the bridge state every five seconds. Serial queries run independently.
+
+If unrelated child bridges fail together, record the active hub in Home
+Settings → Home Hubs & Bridges and compare local readings to Home. Check
+for a change of hub or network connectivity before adjusting serial timeouts.
+Try another preferred hub and verify the affected accessories together.
+Avoid sending amplifier commands as connectivity tests.
